@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(familyId) {
+      return isSignedIn() && request.auth.uid == familyId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Entity Validations ---
+
+    function isValidFamily(data) {
+      return (data.tasks is list || !data.keys().hasAll(['tasks'])) &&
+             (data.tasks.size() <= 100);
+    }
+
+    function isValidChild(data) {
+      return data.keys().hasAll(['id', 'name', 'birthDate', 'currentPoints', 'targetPoints', 'avatar', 'color']) &&
+             data.id is string && data.id.size() <= 128 &&
+             data.name is string && data.name.size() <= 100 &&
+             data.birthDate is string && data.birthDate.size() <= 20 &&
+             data.currentPoints is number &&
+             data.targetPoints is number &&
+             data.avatar is string && data.avatar.size() <= 10 &&
+             data.color is string && data.color.size() <= 50;
+    }
+
+    // --- Collection Routes ---
+
+    match /families/{familyId} {
+      allow get, write: if isOwner(familyId) && isValidId(familyId) && (request.method == 'GET' || isValidFamily(incoming()));
+      
+      match /children/{childId} {
+        allow read: if isOwner(familyId);
+        allow create: if isOwner(familyId) && isValidId(childId) && isValidChild(incoming());
+        allow update: if isOwner(familyId) && isValidChild(incoming());
+        allow delete: if isOwner(familyId);
+      }
+    }
+  }
+}

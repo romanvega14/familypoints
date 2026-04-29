@@ -1,0 +1,55 @@
+{
+  "entities": {
+    "Task": {
+      "title": "Task",
+      "description": "A chore or task defined by the family",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "points": { "type": "number" },
+        "icon": { "type": "string" }
+      },
+      "required": ["id", "title", "points", "icon"]
+    },
+    "Family": {
+      "title": "Family Settings",
+      "description": "Global settings and task list for a family unit",
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": { "$ref": "Task" }
+        }
+      }
+    },
+    "Child": {
+      "title": "Child Profile",
+      "description": "Individual child profile with points and history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "birthDate": { "type": "string" },
+        "currentPoints": { "type": "number" },
+        "targetPoints": { "type": "number" },
+        "rewardName": { "type": "string" },
+        "avatar": { "type": "string" },
+        "color": { "type": "string" },
+        "completions": { "type": "object" },
+        "history": { "type": "object" }
+      },
+      "required": ["id", "name", "birthDate", "currentPoints", "targetPoints", "avatar"]
+    }
+  },
+  "firestore": {
+    "/families/{familyId}": {
+      "schema": "Family",
+      "description": "Root document for a family"
+    },
+    "/families/{familyId}/children/{childId}": {
+      "schema": "Child",
+      "description": "Child profile within a family"
+    }
+  }
+}

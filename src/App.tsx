@@ -3,25 +3,81 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, FormEvent } from 'react';
 import { 
   Plus, 
   Trash2, 
   Trophy, 
   Settings, 
-  User, 
+  User as UserIcon, 
   Users, 
   Award, 
   Star,
   ChevronLeft,
   ChevronRight,
   BarChart3,
-  Calendar
+  Calendar,
+  LogOut,
+  Mail,
+  Lock,
+  Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { 
+  createUserWithEmailAndPassword, 
+  signInWithEmailAndPassword, 
+  onAuthStateChanged, 
+  signOut, 
+  User 
+} from 'firebase/auth';
+import { 
+  doc, 
+  getDoc, 
+  setDoc, 
+  updateDoc, 
+  collection, 
+  onSnapshot, 
+  deleteDoc,
+  query,
+  where
+} from 'firebase/firestore';
+import { auth, db } from './lib/firebase';
 
 // --- Types ---
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+  }
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
 
 type Role = 'parent' | 'child';
 
@@ -116,6 +172,110 @@ const CHILD_COLORS = [
 const TASK_EMOJIS = ['🧹', '🍽️', '🛏️', '🧸', '🗑️', '🐕', '📚', '🥦', '🦷', '🚿', '🪴', '🏃', '🧺', '🧼', '🥣', '🛒'];
 
 // --- Components ---
+
+const AuthScreen = ({ onAuthSuccess }: { onAuthSuccess: () => void }) => {
+  const [isLogin, setIsLogin] = useState(true);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+
+    try {
+      if (isLogin) {
+        await signInWithEmailAndPassword(auth, email, password);
+      } else {
+        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        // Initialize family doc
+        await setDoc(doc(db, 'families', userCredential.user.uid), {
+          tasks: DEFAULT_TASKS
+        });
+      }
+      onAuthSuccess();
+    } catch (err: any) {
+      setError(err.message || 'Error al autenticar');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <motion.div 
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="max-w-md w-full bg-white p-8 rounded-[2.5rem] shadow-xl border border-slate-100"
+      >
+        <div className="text-center mb-8">
+          <div className="w-16 h-16 bg-indigo-600 rounded-[1.5rem] flex items-center justify-center text-white shadow-lg mx-auto mb-4 italic font-black text-3xl">
+            F
+          </div>
+          <h1 className="text-2xl font-black text-slate-800">FamilyPoints</h1>
+          <p className="text-slate-500 font-medium">Educa con motivación y alegría</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-[10px] font-black uppercase text-slate-400 block px-1">Email</label>
+            <div className="relative">
+              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+              <input 
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-indigo-500 outline-none font-bold"
+                placeholder="tu@email.com"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10px] font-black uppercase text-slate-400 block px-1">Contraseña</label>
+            <div className="relative">
+              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+              <input 
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-indigo-500 outline-none font-bold"
+                placeholder="••••••••"
+              />
+            </div>
+          </div>
+
+          {error && (
+            <div className="p-3 bg-rose-50 border border-rose-100 text-rose-600 text-xs font-bold rounded-xl">
+              {error}
+            </div>
+          )}
+
+          <button 
+            type="submit"
+            disabled={loading}
+            className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-black shadow-lg shadow-indigo-100 transition-all flex items-center justify-center gap-2"
+          >
+            {loading ? <Loader2 className="animate-spin" /> : (isLogin ? 'Entrar' : 'Registrarse')}
+          </button>
+        </form>
+
+        <div className="mt-8 text-center">
+          <button 
+            onClick={() => setIsLogin(!isLogin)}
+            className="text-sm font-bold text-slate-500 hover:text-indigo-600 transition-colors"
+          >
+            {isLogin ? '¿No tienes cuenta? Regístrate' : '¿Ya tienes cuenta? Inicia sesión'}
+          </button>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
 
 const ProgressBar = ({ current, total, color = 'bg-blue-500', height = 'h-6' }: { current: number; total: number; color?: string; height?: string }) => {
   const percentage = Math.min(100, Math.max(0, (current / total) * 100));
@@ -251,28 +411,65 @@ const StatsView = ({ child }: { child: Child }) => {
 };
 
 export default function App() {
-  const [state, setState] = useState<AppState>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        // Ensure selectedDate is updated to today on load if needed
-        return { ...parsed, selectedDate: getTodayKey() };
-      } catch (e) {
-        return INITIAL_STATE;
-      }
-    }
-    return INITIAL_STATE;
-  });
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [state, setState] = useState<AppState>(INITIAL_STATE);
 
   const [childTab, setChildTab] = useState<'tasks' | 'stats'>('tasks');
-  const [newChild, setNewChild] = useState({ name: '', birthDate: new Date().toISOString().split('T')[0], avatar: AVATARS[0], color: CHILD_COLORS[0].value });
+  const [newChild, setNewChild] = useState({ 
+    name: '', 
+    birthDate: new Date().toISOString().split('T')[0], 
+    avatar: AVATARS[0], 
+    color: CHILD_COLORS[0].value 
+  });
   const [newTask, setNewTask] = useState({ title: '', points: 5, icon: TASK_EMOJIS[0] });
 
-  // Persist state
+  // Auth Listener
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [state]);
+    return onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthLoading(false);
+    });
+  }, []);
+
+  // Firestore Sync
+  useEffect(() => {
+    if (!user) {
+      setState(INITIAL_STATE);
+      return;
+    }
+
+    // Sync Family (Tasks)
+    const unsubFamily = onSnapshot(doc(db, 'families', user.uid), (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        setState(prev => ({ ...prev, tasks: data.tasks || DEFAULT_TASKS }));
+      } else {
+        // Initialize if not exists (should be handled in signup, but just in case)
+        setDoc(doc(db, 'families', user.uid), { tasks: DEFAULT_TASKS });
+      }
+    }, (err) => handleFirestoreError(err, OperationType.GET, `families/${user.uid}`));
+
+    // Sync Children
+    const unsubChildren = onSnapshot(collection(db, 'families', user.uid, 'children'), (snap) => {
+      const children: Child[] = [];
+      snap.forEach(d => {
+        children.push({ ...d.data(), id: d.id } as Child);
+      });
+      setState(prev => {
+        const next = { ...prev, children };
+        if (!prev.selectedChildId && children.length > 0) {
+          next.selectedChildId = children[0].id;
+        }
+        return next;
+      });
+    }, (err) => handleFirestoreError(err, OperationType.GET, `families/${user.uid}/children`));
+
+    return () => {
+      unsubFamily();
+      unsubChildren();
+    };
+  }, [user]);
 
   // Derived state
   const selectedChild = useMemo(() => 
@@ -282,10 +479,11 @@ export default function App() {
   const weekDates = useMemo(() => getWeekDates(), []);
 
   // Handlers
-  const addChild = () => {
-    if (!newChild.name.trim()) return;
+  const addChild = async () => {
+    if (!newChild.name.trim() || !user) return;
+    const childId = crypto.randomUUID();
     const child: Child = {
-      id: crypto.randomUUID(),
+      id: childId,
       ...newChild,
       currentPoints: 0,
       targetPoints: 100,
@@ -293,61 +491,78 @@ export default function App() {
       completions: {},
       history: {},
     };
-    setState(prev => ({ 
-      ...prev, 
-      children: [...prev.children, child],
-      selectedChildId: prev.selectedChildId || child.id
-    }));
-    setNewChild({ 
-      name: '', 
-      birthDate: new Date().toISOString().split('T')[0], 
-      avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
-      color: CHILD_COLORS[Math.floor(Math.random() * CHILD_COLORS.length)].value 
-    });
+    
+    try {
+      await setDoc(doc(db, 'families', user.uid, 'children', childId), child);
+      setNewChild({ 
+        name: '', 
+        birthDate: new Date().toISOString().split('T')[0], 
+        avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
+        color: CHILD_COLORS[Math.floor(Math.random() * CHILD_COLORS.length)].value 
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `families/${user.uid}/children/${childId}`);
+    }
   };
 
-  const removeChild = (id: string) => {
-    setState(prev => ({
-      ...prev,
-      children: prev.children.filter(c => c.id !== id),
-      selectedChildId: prev.selectedChildId === id ? (prev.children[0]?.id || null) : prev.selectedChildId
-    }));
+  const removeChild = async (id: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'families', user.uid, 'children', id));
+      if (state.selectedChildId === id) {
+        setState(prev => ({ ...prev, selectedChildId: prev.children.find(c => c.id !== id)?.id || null }));
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `families/${user.uid}/children/${id}`);
+    }
   };
 
-  const updateChild = (id: string, updates: Partial<Child>) => {
-    setState(prev => ({
-      ...prev,
-      children: prev.children.map(c => c.id === id ? { ...c, ...updates } : c)
-    }));
+  const updateChild = async (id: string, updates: Partial<Child>) => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'families', user.uid, 'children', id), updates);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `families/${user.uid}/children/${id}`);
+    }
   };
 
-  const addTask = () => {
-    if (!newTask.title.trim()) return;
+  const addTask = async () => {
+    if (!newTask.title.trim() || !user) return;
     const task: Task = {
       id: crypto.randomUUID(),
       ...newTask,
     };
-    setState(prev => ({ ...prev, tasks: [...prev.tasks, task] }));
+    const newTasks = [...state.tasks, task];
+    try {
+      await updateDoc(doc(db, 'families', user.uid), { tasks: newTasks });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `families/${user.uid}`);
+    }
     setNewTask({ title: '', points: 5, icon: '✨' });
   };
 
-  const removeTask = (id: string) => {
-    setState(prev => ({ ...prev, tasks: prev.tasks.filter(t => t.id !== id) }));
+  const removeTask = async (id: string) => {
+    if (!user) return;
+    const newTasks = state.tasks.filter(t => t.id !== id);
+    try {
+      await updateDoc(doc(db, 'families', user.uid), { tasks: newTasks });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `families/${user.uid}`);
+    }
   };
 
-  const completeTask = (task: Task) => {
-    if (!selectedChild) return;
+  const completeTask = async (task: Task) => {
+    if (!selectedChild || !user) return;
     const dateKey = state.selectedDate;
     const completionKey = `${dateKey}_${task.id}`;
     
-    // Check if already completed for this date
     if (selectedChild.completions?.[completionKey]) return;
 
     const newCompletions = { ...(selectedChild.completions || {}), [completionKey]: true };
     const newHistory = { ...(selectedChild.history || {}) };
     newHistory[dateKey] = (newHistory[dateKey] || 0) + task.points;
     
-    updateChild(selectedChild.id, { 
+    await updateChild(selectedChild.id, { 
       currentPoints: selectedChild.currentPoints + task.points,
       completions: newCompletions,
       history: newHistory
@@ -362,6 +577,20 @@ export default function App() {
     setState(prev => ({ ...prev, [key]: value }));
   };
 
+  const handleLogout = () => signOut(auth);
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <Loader2 className="animate-spin text-indigo-600" size={48} />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthScreen onAuthSuccess={() => {}} />;
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
       {/* Header */}
@@ -374,28 +603,38 @@ export default function App() {
             <h1 className="text-lg font-bold tracking-tight text-slate-800 hidden sm:block">FamilyPoints</h1>
           </div>
 
-          <div className="bg-slate-100 p-1 rounded-xl flex items-center border border-slate-200">
-            <button
-              onClick={() => updateSetting('role', 'child')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${
-                state.role === 'child' 
-                  ? 'bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200' 
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
+          <div className="flex items-center gap-4">
+            <div className="bg-slate-100 p-1 rounded-xl flex items-center border border-slate-200">
+              <button
+                onClick={() => updateSetting('role', 'child')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${
+                  state.role === 'child' 
+                    ? 'bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200' 
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <UserIcon size={16} />
+                Niño
+              </button>
+              <button
+                onClick={() => updateSetting('role', 'parent')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${
+                  state.role === 'parent' 
+                    ? 'bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200' 
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <Users size={16} />
+                Padre
+              </button>
+            </div>
+            
+            <button 
+              onClick={handleLogout}
+              className="p-2 text-slate-400 hover:text-rose-500 transition-colors"
+              title="Cerrar sesión"
             >
-              <User size={16} />
-              Niño
-            </button>
-            <button
-              onClick={() => updateSetting('role', 'parent')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${
-                state.role === 'parent' 
-                  ? 'bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200' 
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              <Users size={16} />
-              Padre
+              <LogOut size={20} />
             </button>
           </div>
         </div>
