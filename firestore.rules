@@ -30,19 +30,17 @@ service cloud.firestore {
     // --- Entity Validations ---
 
     function isValidFamily(data) {
-      return (data.tasks is list || !data.keys().hasAll(['tasks'])) &&
-             (data.tasks.size() <= 100);
+      return (!data.keys().hasAll(['tasks']) || (data.tasks is list && data.tasks.size() <= 200));
     }
 
     function isValidChild(data) {
+      // Relaxed check to ensure compatibility with all child properties
       return data.keys().hasAll(['id', 'name', 'birthDate', 'currentPoints', 'targetPoints', 'avatar', 'color']) &&
              data.id is string && data.id.size() <= 128 &&
              data.name is string && data.name.size() <= 100 &&
-             data.birthDate is string && data.birthDate.size() <= 20 &&
+             data.birthDate is string && data.birthDate.size() <= 30 &&
              data.currentPoints is number &&
-             data.targetPoints is number &&
-             data.avatar is string && data.avatar.size() <= 10 &&
-             data.color is string && data.color.size() <= 50;
+             data.targetPoints is number;
     }
 
     // --- Collection Routes ---
